@@ -23,9 +23,21 @@ export const readPrivateKey = async (key: string): Promise<PrivateKey> => {
     return addressparser(primaryUser.user.userID?.userID)[0];
   });
 
+  let keyID: string = undefined;
+  // @ts-ignore
+  try {
+    keyID = await privateKey.getEncryptionKey().then(encKey => {
+      // @ts-ignore
+      return encKey?.getKeyId().toHex().toUpperCase();
+    })
+  } catch (err) {
+    if (!err.message.includes('Could not find valid encryption key packet in key')) throw err;
+    keyID = privateKey.getKeyID().toHex().toUpperCase(),
+  }
+
   return {
     fingerprint: privateKey.getFingerprint().toUpperCase(),
-    keyID: privateKey.getKeyID().toHex().toUpperCase(),
+    keyID,
     name: address.name,
     email: address.address,
     creationTime: privateKey.getCreationTime()
