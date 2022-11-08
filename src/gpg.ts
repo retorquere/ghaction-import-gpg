@@ -1,10 +1,10 @@
+import * as exec from '@actions/exec';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
-import * as exec from './exec';
 import * as openpgp from './openpgp';
 
-export const agentConfig = `default-cache-ttl 7200
+export const agentConfig = `default-cache-ttl 21600
 max-cache-ttl 31536000
 allow-preset-passphrase`;
 
@@ -32,86 +32,104 @@ const getGnupgHome = async (): Promise<string> => {
 };
 
 const gpgConnectAgent = async (command: string): Promise<string> => {
-  return await exec.exec(`gpg-connect-agent "${command}" /bye`, [], true).then(res => {
-    if (res.stderr != '' && !res.success) {
-      throw new Error(res.stderr);
-    }
-    for (let line of res.stdout.replace(/\r/g, '').trim().split(/\n/g)) {
-      if (line.startsWith('ERR')) {
-        throw new Error(line);
+  return await exec
+    .getExecOutput(`gpg-connect-agent "${command}" /bye`, [], {
+      ignoreReturnCode: true,
+      silent: true
+    })
+    .then(res => {
+      if (res.stderr.length > 0 && res.exitCode != 0) {
+        throw new Error(res.stderr);
       }
-    }
-    return res.stdout.trim();
-  });
+      for (const line of res.stdout.replace(/\r/g, '').trim().split(/\n/g)) {
+        if (line.startsWith('ERR')) {
+          throw new Error(line);
+        }
+      }
+      return res.stdout.trim();
+    });
 };
 
 export const getVersion = async (): Promise<Version> => {
-  return await exec.exec('gpg', ['--version'], true).then(res => {
-    if (res.stderr != '') {
-      throw new Error(res.stderr);
-    }
-
-    let gnupgVersion: string = '';
-    let libgcryptVersion: string = '';
-
-    for (let line of res.stdout.replace(/\r/g, '').trim().split(/\n/g)) {
-      if (line.startsWith('gpg (GnuPG) ')) {
-        gnupgVersion = line.substr('gpg (GnuPG) '.length).trim();
-      } else if (line.startsWith('gpg (GnuPG/MacGPG2) ')) {
-        gnupgVersion = line.substr('gpg (GnuPG/MacGPG2) '.length).trim();
-      } else if (line.startsWith('libgcrypt ')) {
-        libgcryptVersion = line.substr('libgcrypt '.length).trim();
+  return await exec
+    .getExecOutput('gpg', ['--version'], {
+      ignoreReturnCode: true,
+      silent: true
+    })
+    .then(res => {
+      if (res.stderr.length > 0 && res.exitCode != 0) {
+        throw new Error(res.stderr);
       }
-    }
 
-    return {
-      gnupg: gnupgVersion,
-      libgcrypt: libgcryptVersion
-    };
-  });
+      let gnupgVersion = '';
+      let libgcryptVersion = '';
+
+      for (const line of res.stdout.replace(/\r/g, '').trim().split(/\n/g)) {
+        if (line.startsWith('gpg (GnuPG) ')) {
+          gnupgVersion = line.substr('gpg (GnuPG) '.length).trim();
+        } else if (line.startsWith('gpg (GnuPG/MacGPG2) ')) {
+          gnupgVersion = line.substr('gpg (GnuPG/MacGPG2) '.length).trim();
+        } else if (line.startsWith('libgcrypt ')) {
+          libgcryptVersion = line.substr('libgcrypt '.length).trim();
+        }
+      }
+
+      return {
+        gnupg: gnupgVersion,
+        libgcrypt: libgcryptVersion
+      };
+    });
 };
 
 export const getDirs = async (): Promise<Dirs> => {
-  return await exec.exec('gpgconf', ['--list-dirs'], true).then(res => {
-    if (res.stderr != '' && !res.success) {
-      throw new Error(res.stderr);
-    }
-
-    let libdir: string = '';
-    let libexecdir: string = '';
-    let datadir: string = '';
-    let homedir: string = '';
-
-    for (let line of res.stdout.replace(/\r/g, '').trim().split(/\n/g)) {
-      if (line.startsWith('libdir:')) {
-        libdir = line.substr('libdir:'.length).replace('%3a', ':').trim();
-      } else if (line.startsWith('libexecdir:')) {
-        libexecdir = line.substr('libexecdir:'.length).replace('%3a', ':').trim();
-      } else if (line.startsWith('datadir:')) {
-        datadir = line.substr('datadir:'.length).replace('%3a', ':').trim();
-      } else if (line.startsWith('homedir:')) {
-        homedir = line.substr('homedir:'.length).replace('%3a', ':').trim();
+  return await exec
+    .getExecOutput('gpgconf', ['--list-dirs'], {
+      ignoreReturnCode: true,
+      silent: true
+    })
+    .then(res => {
+      if (res.stderr.length > 0 && res.exitCode != 0) {
+        throw new Error(res.stderr);
       }
-    }
 
-    return {
-      libdir: libdir,
-      libexecdir: libexecdir,
-      datadir: datadir,
-      homedir: homedir
-    };
-  });
+      let libdir = '';
+      let libexecdir = '';
+      let datadir = '';
+      let homedir = '';
+
+      for (const line of res.stdout.replace(/\r/g, '').trim().split(/\n/g)) {
+        if (line.startsWith('libdir:')) {
+          libdir = line.substr('libdir:'.length).replace('%3a', ':').trim();
+        } else if (line.startsWith('libexecdir:')) {
+          libexecdir = line.substr('libexecdir:'.length).replace('%3a', ':').trim();
+        } else if (line.startsWith('datadir:')) {
+          datadir = line.substr('datadir:'.length).replace('%3a', ':').trim();
+        } else if (line.startsWith('homedir:')) {
+          homedir = line.substr('homedir:'.length).replace('%3a', ':').trim();
+        }
+      }
+
+      return {
+        libdir: libdir,
+        libexecdir: libexecdir,
+        datadir: datadir,
+        homedir: homedir
+      };
+    });
 };
 
 export const importKey = async (key: string): Promise<string> => {
   const keyFolder: string = fs.mkdtempSync(path.join(os.tmpdir(), 'ghaction-import-gpg-'));
-  const keyPath: string = `${keyFolder}/key.pgp`;
+  const keyPath = `${keyFolder}/key.pgp`;
   fs.writeFileSync(keyPath, (await openpgp.isArmored(key)) ? key : Buffer.from(key, 'base64').toString(), {mode: 0o600});
 
   return await exec
-    .exec('gpg', ['--import', '--batch', '--yes', keyPath], true)
+    .getExecOutput('gpg', ['--import', '--batch', '--yes', keyPath], {
+      ignoreReturnCode: true,
+      silent: true
+    })
     .then(res => {
-      if (res.stderr != '' && !res.success) {
+      if (res.stderr.length > 0 && res.exitCode != 0) {
         throw new Error(res.stderr);
       }
       if (res.stderr != '') {
@@ -125,18 +143,53 @@ export const importKey = async (key: string): Promise<string> => {
 };
 
 export const getKeygrips = async (fingerprint: string): Promise<Array<string>> => {
-  return await exec.exec('gpg', ['--batch', '--with-colons', '--with-keygrip', '--list-secret-keys', fingerprint], true).then(res => {
-    if (res.stderr != '' && !res.success) {
-      throw new Error(res.stderr);
-    }
-    let keygrips: Array<string> = [];
-    for (let line of res.stdout.replace(/\r/g, '').trim().split(/\n/g)) {
-      if (line.startsWith('grp')) {
-        keygrips.push(line.replace(/(grp|:)/g, '').trim());
+  return await exec
+    .getExecOutput('gpg', ['--batch', '--with-colons', '--with-keygrip', '--list-secret-keys', fingerprint], {
+      ignoreReturnCode: true,
+      silent: true
+    })
+    .then(res => {
+      const keygrips: Array<string> = [];
+      for (const line of res.stdout.replace(/\r/g, '').trim().split(/\n/g)) {
+        if (line.startsWith('grp')) {
+          keygrips.push(line.replace(/(grp|:)/g, '').trim());
+        }
       }
+      return keygrips;
+    });
+};
+
+export const parseKeygripFromGpgColonsOutput = (output: string, fingerprint: string): string => {
+  let keygrip = '';
+  let fingerPrintFound = false;
+  const lines = output.replace(/\r/g, '').trim().split(/\n/g);
+
+  for (const line of lines) {
+    if (line.startsWith(`fpr:`) && line.includes(`:${fingerprint}:`)) {
+      // We reach the record with the matching fingerprint.
+      // The next keygrip record is the keygrip for this fingerprint.
+      fingerPrintFound = true;
+      continue;
     }
-    return keygrips;
-  });
+
+    if (line.startsWith('grp:') && fingerPrintFound) {
+      keygrip = line.replace(/(grp|:)/g, '').trim();
+      break;
+    }
+  }
+
+  return keygrip;
+};
+
+export const getKeygrip = async (fingerprint: string): Promise<string> => {
+  return await exec
+    .getExecOutput('gpg', ['--batch', '--with-colons', '--with-keygrip', '--list-secret-keys', fingerprint], {
+      ignoreReturnCode: true,
+      silent: true
+    })
+    .then(res => {
+      return parseKeygripFromGpgColonsOutput(res.stdout, fingerprint);
+    });
 };
 
 export const configureAgent = async (config: string): Promise<void> => {
@@ -154,16 +207,26 @@ export const presetPassphrase = async (keygrip: string, passphrase: string): Pro
 };
 
 export const deleteKey = async (fingerprint: string): Promise<void> => {
-  await exec.exec('gpg', ['--batch', '--yes', '--delete-secret-keys', fingerprint], true).then(res => {
-    if (res.stderr != '' && !res.success) {
-      throw new Error(res.stderr);
-    }
-  });
-  await exec.exec('gpg', ['--batch', '--yes', '--delete-keys', fingerprint], true).then(res => {
-    if (res.stderr != '' && !res.success) {
-      throw new Error(res.stderr);
-    }
-  });
+  await exec
+    .getExecOutput('gpg', ['--batch', '--yes', '--delete-secret-keys', fingerprint], {
+      ignoreReturnCode: true,
+      silent: true
+    })
+    .then(res => {
+      if (res.stderr.length > 0 && res.exitCode != 0) {
+        throw new Error(res.stderr);
+      }
+    });
+  await exec
+    .getExecOutput('gpg', ['--batch', '--yes', '--delete-keys', fingerprint], {
+      ignoreReturnCode: true,
+      silent: true
+    })
+    .then(res => {
+      if (res.stderr.length > 0 && res.exitCode != 0) {
+        throw new Error(res.stderr);
+      }
+    });
 };
 
 export const killAgent = async (): Promise<void> => {
