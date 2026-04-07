@@ -32,7 +32,7 @@ export const readPrivateKey = async (key: string): Promise<PrivateKey> => {
     })
   } catch (err) {
     if (!err.message.includes('Could not find valid encryption key packet in key')) throw err;
-    keyID = privateKey.getKeyID().toHex().toUpperCase(),
+    keyID = privateKey.getKeyID().toHex().toUpperCase();
   }
 
   return {
